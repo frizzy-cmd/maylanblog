@@ -58,6 +58,27 @@ export async function onRequest(context) {
         if (res) return res;
     }
 
+    if (method === 'GET' && path === '/robots.txt') {
+        return renderRobots(url);
+    }
+
+    if (method === 'GET' && db && path === '/sitemap.xml') {
+        return renderSitemap(db, url);
+    }
+
+    if (method === 'GET' && path === '/.well-known/security.txt') {
+        return renderSecurityTxt(url);
+    }
+    
+    if (method === 'GET' && path === '/.well-known/discord') {
+        return new Response('dh=a960da8f3408f7b33bec04eff0d0b7af83cd69e8\n', {
+            headers: {
+                'Content-Type': 'text/plain; charset=utf-8',
+                'Cache-Control': 'public, max-age=3600'
+            }
+        });
+    }
+
     if (next) return next();
     return new Response('Not Found', { status: 404 });
 }
@@ -75,6 +96,69 @@ function parseMeta(raw) {
         }
     } catch (e) { }
     return { meta, body: src.slice(m[0].length) };
+} 
+
+function renderRobots(url) {
+    const body = [
+        'User-agent: *',
+        'Allow: /',
+        'Disallow: /api/',
+        `Sitemap: ${url.origin}/sitemap.xml`,
+        ''
+    ].join('\n');
+
+    return new Response(body, {
+        headers: {
+            'Content-Type': 'text/plain; charset=utf-8',
+            'Cache-Control': 'public, max-age=3600'
+        }
+    });
+}
+
+async function renderSitemap(db, url) {
+    await ensureBlogTable(db);
+    const rows = await db.prepare(
+        `SELECT slug, updated_at, published_at
+         FROM blog_posts WHERE status = 'published' ORDER BY published_at DESC LIMIT 500`
+    ).all();
+    const list = rows.results || [];
+
+    const urls = [
+        `  <url><loc>${escXml(url.origin + '/')}</loc></url>`,
+        ...list.map((p) => {
+            const ts = p.updated_at || p.published_at;
+            const lastmod = ts ? `\n    <lastmod>${new Date(ts).toISOString()}</lastmod>` : '';
+            return `  <url>\n    <loc>${escXml(`${url.origin}/post/${encodeURIComponent(p.slug)}`)}</loc>${lastmod}\n  </url>`;
+        })
+    ];
+
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${urls.join('\n')}
+</urlset>`;
+
+    return new Response(xml, {
+        headers: {
+            'Content-Type': 'application/xml; charset=utf-8',
+            'Cache-Control': 'public, max-age=300'
+        }
+    });
+}
+
+function renderSecurityTxt(url) {
+    const body = [
+        `Contact: ${url.origin}/`,
+        'Preferred-Languages: en',
+        `Canonical: ${url.origin}/.well-known/security.txt`,
+        ''
+    ].join('\n');
+
+    return new Response(body, {
+        headers: {
+            'Content-Type': 'text/plain; charset=utf-8',
+            'Cache-Control': 'public, max-age=3600'
+        }
+    });
 }
 
 function fmtStamp(ts, mode) {
@@ -108,29 +192,29 @@ function safeUrl(u) {
 }
 
 function escXml(s) {
-	return String(s == null ? '' : s)
-		.replace(/&/g, '&amp;')
-		.replace(/</g, '&lt;')
-		.replace(/>/g, '&gt;')
-		.replace(/"/g, '&quot;')
-		.replace(/'/g, '&apos;');
+    return String(s == null ? '' : s)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&apos;');
 }
 
 async function renderRss(db, url) {
-	await ensureBlogTable(db);
-	const rows = await db.prepare(
-		`SELECT slug, title, summary, body, author, published_at
+    await ensureBlogTable(db);
+    const rows = await db.prepare(
+        `SELECT slug, title, summary, body, author, published_at
 		 FROM blog_posts WHERE status = 'published' ORDER BY published_at DESC LIMIT 30`
-	).all();
-	const list = rows.results || [];
+    ).all();
+    const list = rows.results || [];
 
-	const items = list.map((p) => {
-		const pm = parseMeta(p.body);
-		const link = `${url.origin}/post/${encodeURIComponent(p.slug)}`;
-		const desc = p.summary || plainText(pm.body, 240);
-		const pub = p.published_at ? new Date(p.published_at).toUTCString() : new Date().toUTCString();
+    const items = list.map((p) => {
+        const pm = parseMeta(p.body);
+        const link = `${url.origin}/post/${encodeURIComponent(p.slug)}`;
+        const desc = p.summary || plainText(pm.body, 240);
+        const pub = p.published_at ? new Date(p.published_at).toUTCString() : new Date().toUTCString();
 
-		return `<item>
+        return `<item>
 			<title>${escXml(p.title)}</title>
 			<link>${escXml(link)}</link>
 			<guid isPermaLink="true">${escXml(link)}</guid>
@@ -138,9 +222,9 @@ async function renderRss(db, url) {
 			<author>${escXml(p.author || 'Maylan')}</author>
 			<description>${escXml(desc)}</description>
 		</item>`;
-	}).join('\n');
+    }).join('\n');
 
-	const xml = `<?xml version="1.0" encoding="UTF-8"?>
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0">
 <channel>
 	<title>maylanblog</title>
@@ -151,12 +235,12 @@ async function renderRss(db, url) {
 </channel>
 </rss>`;
 
-	return new Response(xml, {
-		headers: {
-			'Content-Type': 'application/rss+xml; charset=utf-8',
-			'Cache-Control': 'public, max-age=300'
-		}
-	});
+    return new Response(xml, {
+        headers: {
+            'Content-Type': 'application/rss+xml; charset=utf-8',
+            'Cache-Control': 'public, max-age=300'
+        }
+    });
 }
 
 function plainText(md, n) {
@@ -175,7 +259,7 @@ function firstImage(md, origin) {
     const clean = parseMeta(md).body;
     const m = String(clean || '').match(/(?:!\[(left|center|right)\]\s*)?!\[[^\]]*\]\(([^)\s]+)\)/i);
     if (!m) return null;
-    
+
     const raw = m[2];
     const safe = safeUrl(raw);
     if (!safe) return null;
@@ -194,7 +278,7 @@ function mdInline(t) {
         if (!safe) return escHtml(m);
         return keep('<img src="' + safe + '" alt="' + escHtml(alt) + '" loading="lazy" referrerpolicy="no-referrer">');
     });
-    
+
     s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, txt, u) => {
         const safe = safeUrl(u);
         if (!safe) return escHtml(m);
@@ -291,6 +375,7 @@ function shell(url, o) {
     <link rel="icon" href="${favicon}">
     <link rel="apple-touch-icon" href="${favicon}">
     <link rel="alternate" type="application/rss+xml" title="maylanblog RSS" href="/rss.xml">
+    <link rel="canonical" href="${escHtml(url.origin + url.pathname)}">
 	<meta property="og:site_name" content="maylanblog">
 	<meta property="og:title" content="${escHtml(o.title)}">
 	<meta property="og:description" content="${escHtml(o.desc)}">
