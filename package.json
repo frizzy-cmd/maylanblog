@@ -1,0 +1,10 @@
+{
+  "private": true,
+  "scripts": {
+    "build:static": "node -e \"const fs=require('fs');fs.cpSync('static','dist/static',{recursive:true});\"",
+    "build:html": "npx html-minifier-terser --collapse-whitespace --remove-comments --minify-css true --minify-js true blog-admin.html -o dist/blog-admin.html",
+    "build:fn": "npx esbuild functions/[[path]].js --bundle --minify --format=esm --platform=neutral --outfile=dist/functions/[[path]].js",
+    "build": "npm run build:static && npm run build:html && npm run build:fn",
+    "deploy": "npm run build && npx wrangler pages deploy dist --project-name=maylanblog --branch=main --commit-dirty=true"
+  }
+}
