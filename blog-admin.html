@@ -1,0 +1,250 @@
+<!--
+/*!
+- maylanblog (https://github.com/frizzy-cmd/maylanblog)
+- Copyright 2026 Maylan
+- Licensed under Apache-2.0
+ */
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="UTF-8">
+	<meta name="robots" content="noindex">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<meta name="theme-color" content="#0d0b14">
+	<link rel="stylesheet" href="/static/css/styles.css">
+	<title>Admin - maylanblog</title>
+	<style>
+		.panel { border: 1px solid #3a3655; border-radius: 4px; padding: 20px; margin-bottom: 20px; background: rgba(20, 17, 32, 0.9); }
+		.row { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+		.field { width: 100%; padding: 8px 10px; margin: 6px 0 14px 0; background: #0d0b14; color: #dfdfe1; border: 1px solid #3a3655; border-radius: 4px; font-family: Terminus, monospace; font-size: 16px; }
+		textarea.field { min-height: 260px; resize: vertical; line-height: 1.5; }
+		.btn { padding: 6px 14px; background: #26213d; color: #dfdfe1; border: 1px solid #59527d; border-radius: 4px; font-family: Terminus, monospace; font-size: 16px; cursor: pointer; }
+		.btn:hover { border-color: #a8b8ff; }
+		.btn.red { background: #5a1822; border-color: #a33344; }
+		table { width: 100%; border-collapse: collapse; font-size: 16px; }
+		th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid #2b2740; }
+		.msg { margin: 10px 0; font-size: 16px; color: #a8b8ff; }
+		.msg.err { color: #ff7b7b; }
+	</style>
+</head>
+<body>
+	<header class="topbar">
+		<a class="brand" href="/">maylanblog</a>
+		<nav class="nav-links">
+			<a class="nav-link" href="https://maylan.teaa.workers.dev" target="_blank" rel="noopener">MAIN WEBSITE</a>
+			<a class="nav-link" href="https://github.com/frizzy-cmd" target="_blank" rel="noopener">GITHUB</a>
+			<a class="nav-link" href="https://discordapp.com/users/946316462182789130" target="_blank" rel="noopener">DISCORD</a>
+			<a class="nav-link" href="https://www.tiktok.com/@maylan.html" target="_blank" rel="noopener">TIKTOK</a>
+			<a class="nav-link" href="https://github.com/frizzy-cmd/maylanblog" target="_blank" rel="noopener">SOURCE CODE</a>
+		</nav>
+	</header>
+
+	<main class="page">
+		<section class="blog">
+			<div id="loginGate" class="panel">
+				<h2 style="margin-top:0;">Writer login</h2>
+				<input id="blogKey" class="field" type="password" placeholder="writer or admin key">
+				<button class="btn" onclick="blogLogin()">Login</button>
+				<div id="loginMsg" class="msg err"></div>
+			</div>
+
+			<div id="app" style="display:none;">
+				<div class="panel row">
+					<div>Signed in as <strong id="whoName"></strong><span id="whoTag"></span></div>
+					<div>
+						<a href="/" style="margin-right:12px;">View blog</a>
+						<button class="btn" onclick="blogLogout()">Logout</button>
+					</div>
+				</div>
+
+				<div id="msg" class="msg"></div>
+
+				<div id="viewList" class="panel">
+					<div class="row" style="margin-bottom:12px;">
+						<h2 style="margin:0;">Posts</h2>
+						<button class="btn" onclick="newPost()">New post</button>
+					</div>
+					<table>
+						<thead><tr><th>Title</th><th>Slug</th><th>Status</th><th>Author</th><th></th></tr></thead>
+						<tbody id="postRows"></tbody>
+					</table>
+				</div>
+
+				<div id="viewEdit" style="display:none;">
+					<div class="panel">
+						<h2 id="editHead" style="margin-top:0;">New post</h2>
+						<label for="fTitle">Title</label>
+						<input id="fTitle" class="field" maxlength="120">
+						<label for="fSlug">Slug (/post/&lt;slug&gt;)</label>
+						<input id="fSlug" class="field" maxlength="80">
+						<label for="fSum">Summary</label>
+						<input id="fSum" class="field" maxlength="200">
+						<label for="fBody">Body (Markdown)</label>
+						<textarea id="fBody" class="field"></textarea>
+						<label for="fStatus">Status</label>
+						<select id="fStatus" class="field" style="width:auto;">
+							<option value="draft">Draft</option>
+							<option value="published">Published</option>
+						</select>
+						<div class="row" style="margin-top:12px;">
+							<div style="display:flex;gap:8px;flex-wrap:wrap;">
+								<button class="btn" onclick="savePost()">Save</button>
+								<button class="btn" onclick="previewPost()">Preview</button>
+								<button class="btn" onclick="backToList()">Back</button>
+							</div>
+							<button id="btnDelete" class="btn red" onclick="deleteCurrent()" style="display:none;">Delete</button>
+						</div>
+					</div>
+					<div id="previewBox" class="panel" style="display:none;">
+						<h3 style="margin-top:0;">Preview</h3>
+						<div id="previewBody" class="post-body"></div>
+					</div>
+				</div>
+			</div>
+		</section>
+	</main>
+
+	<script>
+		var KEY_STORE = 'maylanblog_key';
+		var curId = 0;
+		var curWho = null;
+
+		function key() { return sessionStorage.getItem(KEY_STORE) || ''; }
+		function esc(s) { return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+		function say(t, bad) {
+			var el = document.getElementById('msg');
+			el.textContent = t || '';
+			el.className = bad ? 'msg err' : 'msg';
+		}
+
+		function api(path, opts) {
+			opts = opts || {};
+			opts.headers = Object.assign({ 'X-Admin-Key': key() }, opts.headers || {});
+			if (opts.body && typeof opts.body !== 'string') {
+				opts.headers['Content-Type'] = 'application/json';
+				opts.body = JSON.stringify(opts.body);
+			}
+			return fetch(path, opts).then(function (r) {
+				return r.json().then(function (d) {
+					if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+					return d;
+				});
+			});
+		}
+
+		function blogLogin() {
+			var k = document.getElementById('blogKey').value.trim();
+			sessionStorage.setItem(KEY_STORE, k);
+			api('/api/blog/admin/login', { method: 'POST' }).then(function (d) {
+				curWho = d;
+				document.getElementById('loginGate').style.display = 'none';
+				document.getElementById('app').style.display = '';
+				document.getElementById('whoName').textContent = d.name;
+				document.getElementById('whoTag').textContent = d.admin ? ' (admin)' : ' (writer)';
+				loadList();
+			}).catch(function (e) {
+				document.getElementById('loginMsg').textContent = e.message;
+			});
+		}
+
+		function blogLogout() {
+			sessionStorage.removeItem(KEY_STORE);
+			location.reload();
+		}
+
+		function loadList() {
+			say('');
+			api('/api/blog/admin/list').then(function (d) {
+				var tb = document.getElementById('postRows');
+				tb.innerHTML = (d.posts || []).map(function (p) {
+					return '<tr>' +
+						'<td>' + esc(p.title) + '</td>' +
+						'<td><a href="/post/' + esc(p.slug) + '" target="_blank">/post/' + esc(p.slug) + '</a></td>' +
+						'<td>' + esc(p.status) + '</td>' +
+						'<td>' + esc(p.author) + '</td>' +
+						'<td><button class="btn" onclick="editPost(' + p.id + ')">Edit</button></td>' +
+						'</tr>';
+				}).join('');
+			}).catch(function (e) { say(e.message, true); });
+		}
+
+		function newPost() {
+			curId = 0;
+			document.getElementById('editHead').textContent = 'New post';
+			document.getElementById('fTitle').value = '';
+			document.getElementById('fSlug').value = '';
+			document.getElementById('fSum').value = '';
+			document.getElementById('fBody').value = '';
+			document.getElementById('fStatus').value = 'draft';
+			document.getElementById('btnDelete').style.display = 'none';
+			document.getElementById('previewBox').style.display = 'none';
+			document.getElementById('viewList').style.display = 'none';
+			document.getElementById('viewEdit').style.display = '';
+		}
+
+		function editPost(id) {
+			api('/api/blog/admin/post?id=' + id).then(function (d) {
+				var p = d.post;
+				curId = p.id;
+				document.getElementById('editHead').textContent = 'Edit post';
+				document.getElementById('fTitle').value = p.title;
+				document.getElementById('fSlug').value = p.slug;
+				document.getElementById('fSum').value = p.summary || '';
+				document.getElementById('fBody').value = p.body || '';
+				document.getElementById('fStatus').value = p.status || 'draft';
+				document.getElementById('btnDelete').style.display = '';
+				document.getElementById('previewBox').style.display = 'none';
+				document.getElementById('viewList').style.display = 'none';
+				document.getElementById('viewEdit').style.display = '';
+			}).catch(function (e) { say(e.message, true); });
+		}
+
+		function backToList() {
+			document.getElementById('viewEdit').style.display = 'none';
+			document.getElementById('viewList').style.display = '';
+			loadList();
+		}
+
+		function savePost() {
+			api('/api/blog/admin/save', {
+				method: 'POST',
+				body: {
+					id: curId || undefined,
+					title: document.getElementById('fTitle').value,
+					slug: document.getElementById('fSlug').value,
+					summary: document.getElementById('fSum').value,
+					body: document.getElementById('fBody').value,
+					status: document.getElementById('fStatus').value
+				}
+			}).then(function (d) {
+				curId = d.id;
+				document.getElementById('btnDelete').style.display = '';
+				say('Saved.');
+			}).catch(function (e) { say(e.message, true); });
+		}
+
+		function previewPost() {
+			api('/api/blog/admin/preview', {
+				method: 'POST',
+				body: { body: document.getElementById('fBody').value }
+			}).then(function (d) {
+				document.getElementById('previewBody').innerHTML = d.html || '';
+				document.getElementById('previewBox').style.display = '';
+			}).catch(function (e) { say(e.message, true); });
+		}
+
+		function deleteCurrent() {
+			if (!curId || !confirm('Delete this post?')) return;
+			api('/api/blog/admin/delete', { method: 'POST', body: { id: curId } }).then(function () {
+				backToList();
+			}).catch(function (e) { say(e.message, true); });
+		}
+
+		if (key()) {
+			document.getElementById('blogKey').value = key();
+			blogLogin();
+		}
+	</script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+# /*!
+# - maylanblog (https://github.com/frizzy-cmd/maylanblog)
+# - Copyright 2026 Maylan
+# - Licensed under Apache-2.0
+#  */
+
+name = "maylanblog"
+pages_build_output_dir = "."
+
+[[d1_databases]]
+binding = "DB"
+database_name = "maylanblog_db"
+database_id = "8a53f9e3-7135-4a2d-9bad-f8f1e3f59370"
