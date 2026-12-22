@@ -49,6 +49,10 @@ export async function onRequest(context) {
         return blogAdminApi(request, env, url, ipHash, corsHeaders);
     }
 
+    if (method === 'GET' && db && (path === '/rss.xml' || path === '/feed.xml')) {
+        return renderRss(db, url);
+    }
+
     if (method === 'GET' && db && (path === '/' || path === '/index.html' || path.startsWith('/post/'))) {
         const res = await renderBlog(db, url);
         if (res) return res;
@@ -101,6 +105,58 @@ function escHtml(s) {
 
 function safeUrl(u) {
     return /^(https?:\/\/[^\s<>]+|\/(?!\/)[^\s<>]*)$/i.test(u) ? u : null;
+}
+
+function escXml(s) {
+	return String(s == null ? '' : s)
+		.replace(/&/g, '&amp;')
+		.replace(/</g, '&lt;')
+		.replace(/>/g, '&gt;')
+		.replace(/"/g, '&quot;')
+		.replace(/'/g, '&apos;');
+}
+
+async function renderRss(db, url) {
+	await ensureBlogTable(db);
+	const rows = await db.prepare(
+		`SELECT slug, title, summary, body, author, published_at
+		 FROM blog_posts WHERE status = 'published' ORDER BY published_at DESC LIMIT 30`
+	).all();
+	const list = rows.results || [];
+
+	const items = list.map((p) => {
+		const pm = parseMeta(p.body);
+		const link = `${url.origin}/post/${encodeURIComponent(p.slug)}`;
+		const desc = p.summary || plainText(pm.body, 240);
+		const pub = p.published_at ? new Date(p.published_at).toUTCString() : new Date().toUTCString();
+
+		return `<item>
+			<title>${escXml(p.title)}</title>
+			<link>${escXml(link)}</link>
+			<guid isPermaLink="true">${escXml(link)}</guid>
+			<pubDate>${escXml(pub)}</pubDate>
+			<author>${escXml(p.author || 'Maylan')}</author>
+			<description>${escXml(desc)}</description>
+		</item>`;
+	}).join('\n');
+
+	const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+<channel>
+	<title>maylanblog</title>
+	<link>${escXml(url.origin + '/')}</link>
+	<description>Posts from Maylan and friends.</description>
+	<language>en</language>
+	${items}
+</channel>
+</rss>`;
+
+	return new Response(xml, {
+		headers: {
+			'Content-Type': 'application/rss+xml; charset=utf-8',
+			'Cache-Control': 'public, max-age=300'
+		}
+	});
 }
 
 function plainText(md, n) {
@@ -234,6 +290,7 @@ function shell(url, o) {
 	<meta name="theme-color" content="#3a3655">
     <link rel="icon" href="${favicon}">
     <link rel="apple-touch-icon" href="${favicon}">
+    <link rel="alternate" type="application/rss+xml" title="maylanblog RSS" href="/rss.xml">
 	<meta property="og:site_name" content="maylanblog">
 	<meta property="og:title" content="${escHtml(o.title)}">
 	<meta property="og:description" content="${escHtml(o.desc)}">
