@@ -290,12 +290,12 @@ async function renderBlog(db, url) {
 
         if (cleanPath === '' || cleanPath === '/index.html') {
             const rows = await db.prepare(
-                `SELECT slug, title, summary, author, published_at, substr(body, 1, 400) AS peek
-				 FROM blog_posts WHERE status = 'published' ORDER BY published_at DESC LIMIT 100`
+                `SELECT slug, title, summary, author, published_at, body
+                FROM blog_posts WHERE status = 'published' ORDER BY published_at DESC LIMIT 100`
             ).all();
             const list = rows.results || [];
             const cards = list.map((r) => {
-                const pm = parseMeta(r.peek);
+                const pm = parseMeta(r.body);
                 const sum = r.summary || plainText(pm.body, 140);
                 const hay = (r.title + ' ' + r.summary + ' ' + r.author + ' ' + plainText(pm.body, 400)).toLowerCase();
                 const img = firstImage(pm.body, url.origin);
